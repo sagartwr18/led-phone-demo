@@ -1,0 +1,14 @@
+{
+  "name": "led-phone-demo",
+  "version": "1.0.0",
+  "description": "Wireless Phone-to-LED-Screen Client Demo",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^1.2.3",
+    "selfsigned": "^2.4.1",
+    "ws": "^8.18.0"
+  }
+}

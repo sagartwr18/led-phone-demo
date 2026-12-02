@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LED Screen Display</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top, #1b1d26 0%, #090a0e 70%);
+      color: #fff;
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+    }
+
+    /* Single Connection Status Dot: Red = Disconnected, Green = Connected */
+    .conn-dot {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #ef4444;
+      box-shadow: 0 0 10px rgba(239, 68, 68, 0.7);
+      z-index: 100;
+      transition: background 0.25s ease, box-shadow 0.25s ease;
+    }
+    .conn-dot.connected {
+      background: #22c55e;
+      box-shadow: 0 0 12px rgba(34, 197, 94, 0.8);
+    }
+
+    /* Stage */
+    .stage {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      padding: 20px;
+    }
+
+    /* Giant Red Phone Mockup (No Branding) */
+    .giant-phone {
+      position: relative;
+      height: min(88vh, 820px);
+      aspect-ratio: 9 / 15.2;
+      background: linear-gradient(145deg, #e63917 0%, #c92a0e 55%, #a82008 100%);
+      border-radius: 44px;
+      padding: 20px;
+      box-shadow:
+        0 25px 70px rgba(0, 0, 0, 0.75),
+        inset 0 2px 6px rgba(255, 255, 255, 0.35),
+        inset 0 -6px 14px rgba(0, 0, 0, 0.4);
+      border: 3px solid #ff6342;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      transition: all 0.3s ease;
+    }
+
+    /* Camera Island LED Screen Area */
+    .led-screen {
+      position: relative;
+      width: 100%;
+      height: 36%;
+      background: #050507;
+      border-radius: 26px;
+      overflow: hidden;
+      border: 2px solid rgba(0, 0, 0, 0.6);
+      box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.9);
+    }
+
+    /* Fullscreen Raw LED Mode (Toggle with M key) */
+    .stage.raw-mode {
+      padding: 0;
+    }
+    .stage.raw-mode .phone-body-decor,
+    .stage.raw-mode .camera-lenses-overlay {
+      display: none;
+    }
+    .stage.raw-mode .giant-phone {
+      width: 100vw;
+      height: 100vh;
+      max-height: none;
+      aspect-ratio: auto;
+      border-radius: 0;
+      padding: 0;
+      border: none;
+      background: #000;
+    }
+    .stage.raw-mode .led-screen {
+      width: 100%;
+      height: 100%;
+      border-radius: 0;
+      border: none;
+    }
+
+    /* Media Layers inside LED Screen */
+    .media-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0;
+      transition: opacity 0.45s ease;
+    }
+    .media-layer.visible {
+      opacity: 1;
+    }
+    #liveVideo {
+      transform: scaleX(-1);
+    }
+
+    .photo-layer {
+      position: absolute;
+      inset: 0;
+      background: #000;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+      z-index: 6;
+    }
+    .photo-layer.visible {
+      opacity: 1;
+    }
+    .photo-layer img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .photo-progress {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      height: 4px;
+      background: #ff4522;
+      width: 0%;
+    }
+
+    .shutter-flash {
+      position: absolute;
+      inset: 0;
+      background: #fff;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 12;
+      transition: opacity 0.25s ease-out;
+    }
+    .shutter-flash.active {
+      opacity: 0.95;
+      transition: none;
+    }
+
+    /* Camera Lens Cutouts Overlaid on LED Screen */
+    .camera-lenses-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 15;
+    }
+    .lens {
+      position: absolute;
+      left: 14px;
+      width: 22%;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #27272a 0%, #09090b 60%, #000 100%);
+      border: 3px solid #3f3f46;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.85), inset 0 0 10px rgba(59, 130, 246, 0.22);
+    }
+    .lens::after {
+      content: '';
+      position: absolute;
+      inset: 28%;
+      border-radius: 50%;
+      background: radial-gradient(circle at 30% 30%, rgba(96, 165, 250, 0.35), #030712 70%);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .lens-top { top: 12%; }
+    .lens-bottom { bottom: 12%; }
+
+    .flash-ring {
+      position: absolute;
+      right: 14px;
+      bottom: 14%;
+      width: 11%;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: radial-gradient(circle, #fef3c7 0%, #d4d4d8 70%, #52525b 100%);
+      border: 2px solid #27272a;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+    }
+
+    /* Lower Phone Body Details (No Text/Branding) */
+    .phone-body-decor {
+      width: 100%;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      padding: 16px 12px;
+    }
+    .sub-pill {
+      width: 78px;
+      height: 16px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+  </style>
+</head>
+<body>
+  <!-- Single Status Dot: Red = Phone Disconnected, Green = Phone Connected -->
+  <div class="conn-dot" id="connDot" title="Phone Connection Status"></div>
+
+  <div class="stage" id="stage">
+    <div class="giant-phone">
+      <div class="led-screen" id="ledScreen">
+        <!-- Built-in animated idle canvas (used when no public/idle.mp4 is present) -->
+        <canvas id="idleCanvas" class="media-layer visible"></canvas>
+
+        <!-- Custom MP4 Idle Video (place public/idle.mp4 to use) -->
+        <video id="idleVideo" class="media-layer" loop muted autoplay playsinline></video>
+
+        <!-- Wireless Live Camera Stream from Phone -->
+        <video id="liveVideo" class="media-layer" autoplay playsinline muted></video>
+
+        <!-- Captured Photo Display -->
+        <div class="photo-layer" id="photoLayer">
+          <img id="capturedImg" alt="Captured Photo" />
+          <div class="photo-progress" id="photoProgress"></div>
+        </div>
+
+        <div class="shutter-flash" id="shutterFlash"></div>
+      </div>
+
+      <div class="phone-body-decor">
+        <div class="sub-pill"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const connDot = document.getElementById('connDot');
+    const stage = document.getElementById('stage');
+    const idleCanvas = document.getElementById('idleCanvas');
+    const idleVideo = document.getElementById('idleVideo');
+    const liveVideo = document.getElementById('liveVideo');
+    const photoLayer = document.getElementById('photoLayer');
+    const capturedImg = document.getElementById('capturedImg');
+    const photoProgress = document.getElementById('photoProgress');
+    const shutterFlash = document.getElementById('shutterFlash');
+
+    let ws = null;
+    let pc = null;
+    let hasCustomIdleVideo = false;
+    let currentState = 'idle'; // 'idle' | 'live'
+    let photoTimer = null;
+
+    // Auto-load public/idle.mp4 if present
+    fetch('/api/info')
+      .then((r) => r.json())
+      .then((info) => {
+        if (info.hasIdleVideo) {
+          hasCustomIdleVideo = true;
+          idleVideo.src = '/idle.mp4';
+          idleVideo.play().catch(() => {});
+          updateLayers();
+        }
+      })
+      .catch(() => {});
+
+    function updateLayers() {
+      const showLive = currentState === 'live' && liveVideo.srcObject;
+      liveVideo.classList.toggle('visible', Boolean(showLive));
+
+      if (!showLive) {
+        if (hasCustomIdleVideo) {
+          idleVideo.classList.add('visible');
+          idleCanvas.classList.remove('visible');
+        } else {
+          idleCanvas.classList.add('visible');
+          idleVideo.classList.remove('visible');
+        }
+      } else {
+        idleVideo.classList.remove('visible');
+        idleCanvas.classList.remove('visible');
+      }
+    }
+
+    function showCapturedPhoto(dataUrl) {
+      shutterFlash.classList.add('active');
+      setTimeout(() => shutterFlash.classList.remove('active'), 180);
+
+      capturedImg.src = dataUrl;
+      photoLayer.classList.add('visible');
+
+      if (photoTimer) clearTimeout(photoTimer);
+      photoProgress.style.transition = 'none';
+      photoProgress.style.width = '100%';
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          photoProgress.style.transition = 'width 8s linear';
+          photoProgress.style.width = '0%';
+        });
+      });
+
+      photoTimer = setTimeout(() => {
+        photoLayer.classList.remove('visible');
+        updateLayers();
+      }, 8000);
+    }
+
+    function connectWS() {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${proto}//${location.host}${location.search}`);
+
+      ws.onopen = () => {
+        ws.send(JSON.stringify({ type: 'register', role: 'display' }));
+      };
+
+      ws.onclose = () => {
+        connDot.classList.remove('connected');
+        setTimeout(connectWS, 1500);
+      };
+
+      ws.onmessage = async (event) => {
+        const msg = JSON.parse(event.data);
+
+        if (msg.type === 'connection-status') {
+          connDot.classList.toggle('connected', Boolean(msg.phoneConnected));
+          if (msg.phoneConnected && !liveVideo.srcObject) {
+            ws.send(JSON.stringify({ type: 'request-offer' }));
+          }
+          if (!msg.phoneConnected) {
+            liveVideo.srcObject = null;
+            currentState = 'idle';
+            updateLayers();
+          }
+        } else if (msg.type === 'offer') {
+          await handleOffer(msg.sdp);
+        } else if (msg.type === 'ice-candidate' && pc && msg.candidate) {
+          try {
+            await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+          } catch {}
+        } else if (msg.type === 'state') {
+          currentState = msg.mode === 'live' ? 'live' : 'idle';
+          updateLayers();
+        } else if (msg.type === 'photo' && msg.imageData) {
+          showCapturedPhoto(msg.imageData);
+        }
+      };
+    }
+
+    async function handleOffer(sdp) {
+      if (pc) pc.close();
+      pc = new RTCPeerConnection({
+        iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+      });
+
+      pc.ontrack = (e) => {
+        liveVideo.srcObject = e.streams[0];
+        liveVideo.play().catch(() => {});
+        updateLayers();
+      };
+
+      pc.onicecandidate = (e) => {
+        if (e.candidate && ws && ws.readyState === 1) {
+          ws.send(JSON.stringify({ type: 'ice-candidate', candidate: e.candidate }));
+        }
+      };
+
+      await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      ws.send(JSON.stringify({ type: 'answer', sdp: pc.localDescription }));
+    }
+
+    // Built-in brandless animated idle canvas (fallback when no idle.mp4 exists)
+    function startIdleAnimation() {
+      const ctx = idleCanvas.getContext('2d');
+      let t = 0;
+      function draw() {
+        const w = idleCanvas.width = idleCanvas.clientWidth || 600;
+        const h = idleCanvas.height = idleCanvas.clientHeight || 360;
+        t += 0.018;
+
+        const grad = ctx.createLinearGradient(0, 0, w, h);
+        grad.addColorStop(0, '#09090f');
+        grad.addColorStop(0.5, '#1f0b08');
+        grad.addColorStop(1, '#09090f');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+
+        for (let i = 0; i < 3; i++) {
+          const r = 40 + ((t * 35 + i * 55) % (Math.max(w, h) * 0.65));
+          const alpha = Math.max(0, 1 - r / (Math.max(w, h) * 0.65)) * 0.35;
+          ctx.beginPath();
+          ctx.arc(w * 0.5, h * 0.5, r, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(255, 75, 38, ${alpha})`;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.font = `800 ${Math.max(13, Math.floor(w * 0.048))}px sans-serif`;
+        ctx.fillText('STEP IN FRONT', w * 0.5, h * 0.46);
+
+        ctx.fillStyle = '#ff6b4e';
+        ctx.font = `600 ${Math.max(10, Math.floor(w * 0.028))}px sans-serif`;
+        ctx.fillText('LOOK AT THE CAMERA', w * 0.5, h * 0.58);
+
+        requestAnimationFrame(draw);
+      }
+      draw();
+    }
+
+    // Silent keyboard shortcuts for presenter convenience
+    window.addEventListener('keydown', (e) => {
+      if (e.key === '1') {
+        photoLayer.classList.remove('visible');
+        currentState = 'idle';
+        updateLayers();
+      } else if (e.key === '2') {
+        photoLayer.classList.remove('visible');
+        currentState = 'live';
+        updateLayers();
+      } else if (e.key.toLowerCase() === 'm') {
+        stage.classList.toggle('raw-mode');
+      } else if (e.key.toLowerCase() === 'f') {
+        if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+        else document.exitFullscreen().catch(() => {});
+      }
+    });
+
+    startIdleAnimation();
+    connectWS();
+  </script>
+</body>
+</html>
